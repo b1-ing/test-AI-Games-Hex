@@ -9,6 +9,7 @@ class ReplayBuffer:
         self.boards = np.zeros((capacity, n, n), np.int8)
         self.pis = np.zeros((capacity, n, n), np.float16)
         self.zs = np.zeros(capacity, np.int8)
+        self.players = np.zeros(capacity, np.int8)
         self.next = 0
         self.size = 0
 
