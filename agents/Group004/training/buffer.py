@@ -15,9 +15,10 @@ class ReplayBuffer:
 
 
     def add(self, positions):
-        for board, pi, z in positions:
+        for board, player, pi, z in positions:  # selfplay yields 4-tuples
             i = self.next
-            self.boards[i], self.pis[i], self.zs[i] = board, pi, z
+            self.boards[i], self.players[i], self.zs[i] = board, player, z
+            self.pis[i] = np.reshape(pi, self.pis.shape[1:])  # selfplay pi is flat n*n
             self.next = (i + 1) % self.capacity  # wrap around: overwrite the oldest
             self.size = min(self.size + 1, self.capacity)
 
@@ -30,7 +31,7 @@ class ReplayBuffer:
         b = self.boards[:self.size]
         x = np.stack([b == 1, b == 2, np.ones_like(b, bool)], axis=1).astype(np.float32)
         return (torch.from_numpy(x),
-                torch.from_numpy(self.pis[:self.size].astype(np.float32)),
+                torch.from_numpy(self.pis[:self.size].reshape(self.size, -1).astype(np.float32)),  # (M, n*n) like the logits
                 torch.from_numpy(self.zs[:self.size].astype(np.float32)))
 
 
