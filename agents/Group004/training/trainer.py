@@ -56,7 +56,7 @@ class Trainer:
         x = x.to(self.device)
         mask = mask.to(self.device) #mask to check for legal moves
         logits, value = self.net(x)
-        logits = logits.masked_fill(~legal_mask, float("-inf"))
+        logits = logits.masked_fill(~mask, float("-inf"))
         return F.softmax(logits, dim=1).cpu(), value.cpu()
 
     def save_checkpoint(self, folder='checkpoint', filename='checkpoint.pth.tar'):
