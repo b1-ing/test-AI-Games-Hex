@@ -14,7 +14,7 @@ class Trainer:
         self.opt = torch.optim.AdamW(self.net.parameters(), lr=lr, weight_decay=weight_decay)
 
 
-    def train(self, x, target_pi, target_v, epochs = 2, batch_size=256):
+    def train(self, x, target_pi, target_v, epochs = 2, batch_size=256, log=None):
         self.net.train()
         M = x.shape[0]
         if M == 0: return []
