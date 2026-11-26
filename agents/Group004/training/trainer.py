@@ -38,8 +38,8 @@ class Trainer:
                 loss.backward()
                 self.opt.step()
 
-                p_sum += p_loss.item() * len(idx)
-                v_sum += v_loss.item() * len(idx)
+                p_sum += p_loss.item() * len(sample_ids)
+                v_sum += v_loss.item() * len(sample_ids)
             row = {"epoch": epoch + 1, "p_loss": p_sum / M, "v_loss": v_sum / M,
                    "secs": time.perf_counter() - t0}
             history.append(row)
