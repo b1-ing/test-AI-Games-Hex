@@ -9,6 +9,7 @@ from agents.Group004.net import HexNet, N
 
 class Trainer:
     def __init__(self, n=N, channels=64, blocks=6, lr=1e-3, weight_decay=1e-4, device=None):
+        self.config = {"n": n, "channels": channels, "blocks": blocks}
         self.device = device or ("cuda" if torch.cuda.is_available() else "cpu")
         self.net = HexNet(n=n, channels=channels, blocks=blocks).to(self.device)
         self.opt = torch.optim.AdamW(self.net.parameters(), lr=lr, weight_decay=weight_decay)
