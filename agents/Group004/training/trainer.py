@@ -4,7 +4,7 @@ import time
 import torch
 import torch.nn.functional as F
 
-from net import HexNet, N
+from agents.Group004.net import HexNet, N
 
 
 class Trainer:
