@@ -44,6 +44,9 @@ def parse_args(argv=None):
     return args
 
 
+_TRUE, _FALSE = {"true", "1", "yes", "on"}, {"false", "0", "no", "off"}
+
+
 def parse_overrides(pairs):
     """['sims=400', 'device=cpu'] -> {'sims': 400, 'device': 'cpu'}, typed from Config."""
     types = {f.name: f.type for f in fields(Config)}
@@ -52,7 +55,14 @@ def parse_overrides(pairs):
         key, sep, value = pair.partition("=")
         if not sep or key not in types:
             raise SystemExit(f"--set {pair!r}: expected FIELD=VALUE with FIELD one of {sorted(types)}")
-        out[key] = types[key](value)
+        if types[key] is bool:
+            # bool("false") is True in Python (any non-empty string), so parse words explicitly
+            word = value.strip().lower()
+            if word not in _TRUE | _FALSE:
+                raise SystemExit(f"--set {pair!r}: {key} must be true/false (or 1/0, yes/no, on/off)")
+            out[key] = word in _TRUE
+        else:
+            out[key] = types[key](value)
     return out
 
 
@@ -61,12 +71,12 @@ def parse_overrides(pairs):
 def make_evaluate(net):
     """The evaluate function self-play and the arena pass to MCTS.
 
-    Assumes inference.py will provide InferenceEngine(net).predict_batch (REVIEW.md, D4).
     net.eval() matters: BatchNorm in training mode during self-play is a silent bug.
+    Batched self-play: predict_fast = same results as predict_batch, batch built in numpy.
     """
     from agents.Group004.inference import InferenceEngine
     net.eval()
-    return InferenceEngine(net).predict_batch
+    return InferenceEngine(net).predict_fast
 
 
 # ---------------------------------------------------------------- saving and resuming
@@ -178,9 +188,12 @@ def main(cfg, resume=False):
     workers = cfg.selfplay_procs()
     pool = None
     if workers > 1:
+        # batched self-play: each worker's net goes on cfg.selfplay_device (cpu or cuda)
         pool = mp.get_context("spawn").Pool(workers, initializer=_init_worker,
-                                            initargs=(cfg.net_config(),))
-        log.info("self-play: %d worker processes, 1 torch thread each", workers)
+                                            initargs=(cfg.net_config(), cfg.selfplay_device))
+        log.info("self-play: %d worker processes, 1 torch thread each, nets on %s, "
+                 "up to %d open games per worker, fast net %s", workers, cfg.selfplay_device,
+                 cfg.concurrent_games, "on" if cfg.selfplay_fast_net else "off")
     try:
         for rnd in range(start, cfg.rounds):
             train_one_round(trainer, buffer, cfg, rnd, pool, workers)

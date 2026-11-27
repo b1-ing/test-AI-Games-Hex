@@ -52,3 +52,34 @@ def test_device_and_workers():
     assert get_config("smoke5", selfplay_workers=0).selfplay_procs() == cpu_threads()
     assert get_config("full11").selfplay_procs() == cpu_threads()
     assert get_config("full11", selfplay_workers=4).selfplay_procs() == 4
+
+
+def test_fast_net_switch_defaults_off():
+    """Fast self-play net switch: off in every preset unless turned on explicitly."""
+    for name in CONFIGS:
+        assert get_config(name).selfplay_fast_net is False, name
+    assert get_config("full11_gpu", selfplay_fast_net=True).selfplay_fast_net is True
+
+
+def test_set_parses_booleans_as_words():
+    """--set field=false must give False (bool("false") would be True)."""
+    from agents.Group004.training.coach import parse_overrides
+    for word, expected in (("true", True), ("True", True), ("1", True), ("on", True), ("yes", True),
+                           ("false", False), ("FALSE", False), ("0", False), ("off", False), ("no", False)):
+        assert parse_overrides([f"selfplay_fast_net={word}"]) == {"selfplay_fast_net": expected}, word
+    with pytest.raises(SystemExit):
+        parse_overrides(["selfplay_fast_net=maybe"])
+    assert parse_overrides(["sims=400", "device=cpu"]) == {"sims": 400, "device": "cpu"}   # others unchanged
+
+
+def test_batched_selfplay_settings():
+    """Batched (GPU) self-play: defaults keep the original behaviour; bad values are rejected."""
+    cfg = get_config("full11")
+    assert cfg.selfplay_device == "cpu" and cfg.concurrent_games == 1
+    gpu = get_config("full11_gpu")
+    assert gpu.selfplay_device == "cuda" and gpu.concurrent_games > 1 and gpu.device == "cuda"
+    assert gpu.net_config() == cfg.net_config()        # same net: runs can resume across presets
+    with pytest.raises(ValueError):
+        get_config("smoke5", selfplay_device="gpu")
+    with pytest.raises(ValueError):
+        get_config("smoke5", concurrent_games=0)

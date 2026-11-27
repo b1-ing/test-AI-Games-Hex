@@ -29,6 +29,16 @@ class Config:
     # 0 = auto: one per CPU this job may use (on Slurm: the cores you were allocated).
     # 1 = no pool, games played in the main process (local runs, tests).
     selfplay_workers: int = 1
+    # Batched self-play (GPU): where each self-play worker's net runs ("cpu" or "cuda"), and
+    # how many games each worker keeps open at once, sharing every net call.
+    # concurrent_games=1 is the original one-game-at-a-time search (batch size 1 per call).
+    selfplay_device: str = "cpu"
+    concurrent_games: int = 1
+    # Fast self-play net switch (training/fastnet.py): when true, each worker plays with a
+    # copy of the net that has BatchNorm folded in, plus CUDA graphs on the GPU. Same outputs,
+    # much faster on GPU (~2.5x measured); off by default so a first run uses the plain net.
+    # Turn on with:  --set selfplay_fast_net=true   (works on --resume too)
+    selfplay_fast_net: bool = False
 
     # self-play
     games_per_round: int = 100
@@ -67,6 +77,8 @@ class Config:
             (self.channels > 0 and self.blocks > 0, "channels and blocks must be positive"),
             (self.device in ("auto", "cuda", "cpu"), "device must be 'auto', 'cuda' or 'cpu'"),
             (self.selfplay_workers >= 0, "selfplay_workers must be 0 (auto) or more"),  # parallel self-play
+            (self.selfplay_device in ("cpu", "cuda"), "selfplay_device must be 'cpu' or 'cuda'"),  # batched
+            (self.concurrent_games >= 1, "concurrent_games must be at least 1"),              # batched
             (self.sims >= 2, "sims must be at least 2"),
             (0 <= self.temp_moves <= cells, f"temp_moves must be between 0 and {cells}"),
             (self.dirichlet_alpha > 0, "dirichlet_alpha must be positive"),
@@ -127,6 +139,13 @@ CONFIGS = {
     # 11x11 on the HPC. Net size matches net.py's defaults (64 channels, 6 blocks).
     # Parallel self-play: selfplay_workers=0 uses every core the job was given.
     "full11": Config(name="full11", selfplay_workers=0),
+    # Batched self-play (GPU): same net and game settings as full11, for a GPU node with a few
+    # CPU cores (e.g. 1 x L40S + 8 cores). One worker per core, all sharing the GPU; each
+    # worker keeps its share of the round's games open at once, so every net call is a batch.
+    # concurrent_games is an upper limit per worker: 128 games over 8 workers = 16 each, so
+    # each worker keeps all 16 open = batches of up to 16 per call (fewer as games finish).
+    "full11_gpu": Config(name="full11_gpu", device="cuda", selfplay_workers=0,
+                         selfplay_device="cuda", concurrent_games=64, games_per_round=128),
 }
 
 

@@ -234,6 +234,158 @@ def test_parallel_selfplay_matches_serial_format():
     check_positions(data, n)
 
 
+# ---------------------------------------------------------------- batched (GPU) self-play
+
+def random_colour_games(count, seed):
+    """FakeGames in game_state format with random stones and both colours to move."""
+    rng = np.random.default_rng(seed)
+    return [FakeGame(random_position(rng, stones=int(rng.integers(0, 12))), 1 + i % 2)
+            for i in range(count)]
+
+
+def test_predict_arrays_matches_predict_batch():
+    """The numpy-built batch path must give exactly what the friend's predict_batch gives."""
+    from agents.Group004.inference import InferenceEngine
+    eng = InferenceEngine(small_trainer().net)
+    games = random_colour_games(9, seed=3)
+    p1, v1 = eng.predict_batch(games)
+    p2, v2 = eng.predict_fast(games)
+    assert np.allclose(p1, p2, atol=1e-6) and np.allclose(v1, v2, atol=1e-6)
+    p0, v0 = eng.predict_fast([])
+    assert p0.shape == (0, n * n) and v0.shape == (0,)
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="no CUDA GPU")
+def test_predict_arrays_on_gpu_matches_cpu():
+    from agents.Group004.inference import InferenceEngine
+    net = small_trainer().net
+    games = random_colour_games(16, seed=4)
+    pc, vc = InferenceEngine(net).predict_fast(games)
+    pg, vg = InferenceEngine(net.to("cuda")).predict_fast(games)
+    assert np.allclose(pc, pg, atol=1e-4) and np.allclose(vc, vg, atol=1e-4)
+
+
+def batched_cfg(**kw):
+    from agents.Group004.training.config import get_config
+    return get_config("smoke5", sims=12, **kw)
+
+
+def same_positions(a, b):
+    assert len(a) == len(b)
+    for (b1, p1, pi1, z1), (b2, p2, pi2, z2) in zip(a, b):
+        assert np.array_equal(b1, b2) and p1 == p2 and z1 == z2 and np.allclose(pi1, pi2)
+
+
+def test_batched_selfplay_matches_serial_with_one_game():
+    """One open game: same random draws in the same order, so identical positions."""
+    from agents.Group004.inference import InferenceEngine
+    from agents.Group004.training.selfplay import play_games_batched, play_one_game
+    cfg = batched_cfg(temp_moves=3)
+    ev = InferenceEngine(small_trainer().net).predict_fast
+    serial = play_one_game(ev, cfg, np.random.default_rng(11))
+    batched = play_games_batched(ev, cfg, games=1, rng=np.random.default_rng(11), concurrent=1)
+    same_positions(serial, batched)
+
+
+def test_batched_games_do_not_interfere():
+    """No noise and no sampling -> every game is deterministic, so each of several games
+    searched in lockstep must equal the single-game result exactly."""
+    from agents.Group004.inference import InferenceEngine
+    from agents.Group004.training.selfplay import play_games_batched, play_one_game
+    cfg = batched_cfg(temp_moves=0, dirichlet_eps=0.0)
+    ev = InferenceEngine(small_trainer().net).predict_fast
+    one = play_one_game(ev, cfg, np.random.default_rng(0))
+    many = play_games_batched(ev, cfg, games=3, rng=np.random.default_rng(0), concurrent=3)
+    same_positions(many, one * 3)
+
+
+def test_batched_selfplay_plays_every_game_and_refills():
+    """More games than open slots: finished games are replaced until all are played."""
+    from agents.Group004.inference import InferenceEngine
+    from agents.Group004.training.selfplay import play_games_batched
+    cfg = batched_cfg(temp_moves=2)
+    calls = []
+    eng = InferenceEngine(small_trainer().net)
+
+    def counting_eval(games):
+        calls.append(len(games))
+        return eng.predict_fast(games)
+
+    data = play_games_batched(counting_eval, cfg, games=7, rng=np.random.default_rng(1), concurrent=3)
+    check_positions(data, n)
+    empty_starts = sum(1 for board, *_ in data if not board.any())   # 2 per game (with rotation)
+    assert empty_starts == 2 * 7
+    assert max(calls) == 3                                    # batches really hold several games
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="no CUDA GPU")
+def test_batched_selfplay_on_gpu():
+    from agents.Group004.inference import InferenceEngine
+    from agents.Group004.training.selfplay import play_games_batched
+    ev = InferenceEngine(small_trainer().net.to("cuda")).predict_fast
+    data = play_games_batched(ev, batched_cfg(temp_moves=2), games=4, rng=np.random.default_rng(2), concurrent=4)
+    check_positions(data, n)
+
+
+def bn_trained_net():
+    """small net whose BatchNorm layers have non-trivial running stats (as after training)."""
+    net = small_trainer().net
+    for m in net.modules():
+        if isinstance(m, torch.nn.BatchNorm2d):
+            m.running_mean.uniform_(-0.5, 0.5); m.running_var.uniform_(0.5, 2.0)
+            m.weight.data.uniform_(0.5, 1.5); m.bias.data.uniform_(-0.2, 0.2)
+    return net.eval()
+
+
+def test_folded_batchnorm_net_matches_plain():
+    from agents.Group004.training.fastnet import fold_batchnorm
+    net = bn_trained_net()
+    x = torch.rand(7, 3, n, n)
+    with torch.no_grad():
+        (l1, v1), (l2, v2) = net(x), fold_batchnorm(net)(x)
+    assert torch.allclose(l1, l2, atol=1e-4) and torch.allclose(v1, v2, atol=1e-5)
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="no CUDA GPU")
+def test_cuda_graph_net_matches_plain_for_every_batch_size():
+    """Covers padding (3 -> bucket 4), exact buckets, repeat replays, and the >max fallback."""
+    from agents.Group004.training.fastnet import CudaGraphNet
+    net = bn_trained_net()
+    fast = CudaGraphNet(net, max_batch=8)
+    for b in (1, 3, 4, 3, 8, 11):
+        x = torch.rand(b, 3, n, n)
+        with torch.no_grad():
+            l1, v1 = net(x)
+            l2, v2 = fast(x.cuda())
+        assert l2.shape == (b, n * n) and v2.shape == (b,)
+        assert torch.allclose(l1, l2.cpu(), atol=1e-4) and torch.allclose(v1, v2.cpu(), atol=1e-4)
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="no CUDA GPU")
+def test_cuda_graph_net_works_with_predict_arrays():
+    from agents.Group004.inference import InferenceEngine
+    from agents.Group004.training.fastnet import CudaGraphNet
+    net = bn_trained_net()
+    games = random_colour_games(6, seed=5)
+    p1, v1 = InferenceEngine(net).predict_batch(games)
+    p2, v2 = InferenceEngine(CudaGraphNet(net)).predict_fast(games)
+    assert np.allclose(p1, p2, atol=1e-4) and np.allclose(v1, v2, atol=1e-4)
+
+
+@pytest.mark.parametrize("fast_net", [False, True])
+def test_parallel_workers_with_batched_selfplay(fast_net):
+    """2 spawn workers, each keeping 2 games open (CPU nets, so it runs anywhere),
+    with the fast self-play net switch off (default) and on."""
+    import multiprocessing as mp
+    from agents.Group004.training.selfplay import _init_worker, run_selfplay_parallel
+    cfg = batched_cfg(temp_moves=2, concurrent_games=2, selfplay_fast_net=fast_net)
+    net_cfg = {"n": n, "channels": 16, "blocks": 2}
+    with mp.get_context("spawn").Pool(2, initializer=_init_worker, initargs=(net_cfg, "cpu")) as pool:
+        data = run_selfplay_parallel(pool, small_trainer().net, cfg, games=4, seed=0, workers=2)
+    check_positions(data, n)
+    assert sum(1 for board, *_ in data if not board.any()) == 2 * 4
+
+
 def test_selfplay_rotation_helper_consistent_with_transpose():
     """rotate180 commutes with the BLUE transpose, so rotating stored (raw board, transposed pi) is consistent."""
     a = np.arange(n * n).reshape(n, n)

@@ -173,12 +173,76 @@ def _add_root_noise(root, alpha, eps, rng):
         ch.prior = (1 - eps) * ch.base_prior + eps * float(eta)
 
 
+# ---------------------------------------------------------------- search, split into steps
+#
+# Batched GPU self-play (training/selfplay.py) runs many games' searches in lockstep:
+# every game walks to a leaf, ALL leaves go to the net in one call, then every game
+# expands and backs up its leaf. That needs the steps of one simulation as separate
+# functions. search() below is built from exactly these steps, so the single-game path
+# and the batched path share the same code (and the same tests).
+
+def expand_root(root, game, policy):
+    """Search step: give an unexpanded root its children, using the net's `policy` for `game`."""
+    _expand(root, game, policy)
+
+
+def set_root_priors(root, noise, rng, dirichlet_alpha=0.3, dirichlet_eps=0.25):
+    """Search step: before each move's simulations, mix fresh Dirichlet noise into the root's
+    priors (self-play), or restore the net's priors (no noise). Always starts from base_prior,
+    so noise never compounds on a reused root."""
+    if noise:
+        _add_root_noise(root, dirichlet_alpha, dirichlet_eps, rng)
+    else:
+        for ch in root.children.values():
+            ch.prior = ch.base_prior
+
+
+def select_leaf(root, game, c_puct):
+    """Search step 1 of a simulation: walk from the root to a leaf by the PUCT score.
+
+    Plays the moves on a clone of `game` (the real game is never touched).
+    Returns (state, path): the position at the leaf, and the nodes from root to leaf.
+    If state.winner is set, the leaf is terminal: call backup(path, 1.0), no net call.
+    Otherwise evaluate `state` and call expand_and_backup.
+    """
+    state = game.clone()
+    node, path = root, [root]
+    while node.expanded and node.children:
+        move, node = _select_child(node, c_puct)
+        state.make_move(move)
+        path.append(node)
+    return state, path
+
+
+def backup(path, value):
+    """Search step 2b: add `value` along the path. `value` is from the view of the player who
+    moved INTO the leaf (path[-1]); the sign flips at every level going up, because each
+    node's W is from the view of whoever moved into that node."""
+    for nd in reversed(path):
+        nd.N += 1
+        nd.W += value
+        value = -value
+
+
+def expand_and_backup(path, state, policy, value):
+    """Search step 2a (non-terminal leaf): expand the leaf with the net's `policy`, then back up.
+    `value` is the net's value for the side to move at `state`, so it is negated for backup."""
+    _expand(path[-1], state, policy)
+    backup(path, -float(value))
+
+
+def root_visits(root):
+    """{(row, col): visit count} for the root's children that were visited."""
+    return {move: ch.N for move, ch in root.children.items() if ch.N > 0}
+
+
 def search(game, evaluate, sims, noise=False, root=None, c_puct=1.5,
            dirichlet_alpha=0.3, dirichlet_eps=0.25, rng=None):
     """Run `sims` PUCT simulations from `game` (never modified). Returns (visits, root).
 
     visits: {(row, col): visit count} for the root's children that were visited.
     root:   pass advance(root, move) back in next time to reuse the subtree.
+    (Built from the step functions above; the batched driver calls the same steps.)
     """
     if game.winner is not None:
         return {}, root
@@ -186,38 +250,21 @@ def search(game, evaluate, sims, noise=False, root=None, c_puct=1.5,
         root = PNode(1.0)
     if not root.expanded:
         policies, _ = evaluate([game])
-        _expand(root, game, policies[0])
-    if noise:
-        if rng is None:
-            import numpy as np
-            rng = np.random.default_rng()
-        _add_root_noise(root, dirichlet_alpha, dirichlet_eps, rng)   # fresh every call
-    else:
-        for ch in root.children.values():
-            ch.prior = ch.base_prior
+        expand_root(root, game, policies[0])
+    if noise and rng is None:
+        import numpy as np
+        rng = np.random.default_rng()
+    set_root_priors(root, noise, rng, dirichlet_alpha, dirichlet_eps)   # fresh every call
 
     for _ in range(sims):
-        state = game.clone()
-        node, path = root, [root]
-        while node.expanded and node.children:
-            move, node = _select_child(node, c_puct)
-            state.make_move(move)
-            path.append(node)
-
+        state, path = select_leaf(root, game, c_puct)
         if state.winner is not None:
-            value = 1.0                 # the player who just moved has won
+            backup(path, 1.0)           # the player who just moved has won
         else:
             policies, values = evaluate([state])
-            _expand(node, state, policies[0])
-            value = -float(values[0])   # net value is for the side to move; flip to the mover
+            expand_and_backup(path, state, policies[0], values[0])
 
-        for nd in reversed(path):       # nd.W is from the view of whoever moved into nd
-            nd.N += 1
-            nd.W += value
-            value = -value
-
-    visits = {move: ch.N for move, ch in root.children.items() if ch.N > 0}
-    return visits, root
+    return root_visits(root), root
 
 
 def advance(root, move):

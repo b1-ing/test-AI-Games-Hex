@@ -158,6 +158,47 @@ def predict_batch(games, nnet):
     return policies.astype(np.float32), values.astype(np.float32)
 
 
+# ---------------------------------------------------------------- batch-friendly prediction
+#
+# Added for batched (GPU) self-play. predict_batch above is unchanged and still what the
+# agent uses. predict_arrays gives the SAME results (checked by
+# tests/test_training.py::test_predict_arrays_matches_predict_batch) but builds the whole
+# batch with numpy instead of a Python loop per game: at 128-256 positions per call the
+# per-game mask code above would take longer than the GPU's own forward pass.
+
+def predict_arrays(boards, players, nnet):
+    """Batch prediction from int arrays.
+
+    boards:  (B, n, n) int8 of 0 / 1 (RED) / 2 (BLUE)   (board_array(game.board) per game)
+    players: (B,) side to move, 1 (RED) or 2 (BLUE)
+    Returns (policies, values) exactly as predict_batch: numpy, board frame, illegal = 0.
+    """
+    n = nnet.n
+    boards = np.asarray(boards, dtype=np.int8)
+    players = np.asarray(players, dtype=np.int8)
+    if len(boards) == 0:
+        return np.zeros((0, n * n), np.float32), np.zeros(0, np.float32)
+
+    blue = players == BLUE_ID                                    # (B,)
+    # legal moves = empty cells, in encode()'s frame (transposed for BLUE), all at once
+    empty = boards == EMPTY
+    mask = np.where(blue[:, None, None], np.swapaxes(empty, 1, 2), empty).reshape(len(boards), -1)
+
+    device = next(nnet.parameters()).device
+    x = torch.from_numpy(encode(boards, players)).to(device, non_blocking=True)
+    mask_t = torch.from_numpy(mask).to(device, non_blocking=True)
+
+    nnet.eval()
+    with torch.no_grad():
+        logits, values = nnet(x)
+        logits = logits.masked_fill(~mask_t, float("-inf"))
+        policies = torch.softmax(logits, dim=1)
+
+    policies = policies.cpu().numpy().reshape(-1, n, n)
+    policies[blue] = policies[blue].transpose(0, 2, 1)           # back to board frame for BLUE
+    return policies.reshape(-1, n * n).astype(np.float32), values.cpu().numpy().astype(np.float32)
+
+
 class InferenceEngine:
     """Holds one net, so MCTS can call evaluate(games) without passing the net around.
 
@@ -170,3 +211,9 @@ class InferenceEngine:
 
     def predict_batch(self, games):
         return predict_batch(games, self.nnet)
+
+    def predict_fast(self, games):
+        """Same results as predict_batch, via predict_arrays (batched GPU self-play)."""
+        boards = np.stack([board_array(g.board) for g in games]) if games else np.zeros((0, 0, 0), np.int8)
+        players = np.array([colour_id(g.current_player) for g in games], dtype=np.int8)
+        return predict_arrays(boards, players, self.nnet)
