@@ -20,7 +20,7 @@ def legal_moves(state):
     if state.winner is not None:
         return []
     return [(r, c) for r in range(state.SIZE) for c in range(state.SIZE)
-            if state.board[r][c] == 0]
+            if state.board[r][c] is None]
 
 
 class Node:
@@ -116,6 +116,115 @@ def advance_root(root, *moves):
     if root is not None:
         root.parent = None
     return root
+
+
+# ---------------------------------------------------------------- PUCT (AlphaZero-style)
+#
+# Simple version: one leaf per net call (batch 1), enough for the 5x5 smoke test.
+# Used by training/selfplay.py:  visits, root = search(game, evaluate, sims, noise, root)
+#
+# evaluate(list_of_games) -> (policies, values), as InferenceEngine.predict_batch:
+#   policies[i][row * n + col] = prior for (row, col) in board frame
+#   values[i] in [-1, 1] from the view of the side to move in games[i]
+#
+# Sign convention: child.W is stored from the view of the player who MADE the move into
+# that child (= the side to move at its parent), so a parent simply picks the child with
+# the highest Q + U. Backup flips the sign at every level.
+
+class PNode:
+    __slots__ = ("prior", "base_prior", "N", "W", "children", "expanded")
+
+    def __init__(self, prior):
+        self.prior = prior          # P used in the PUCT score (may include root noise)
+        self.base_prior = prior     # P from the net, kept so root noise is not compounded
+        self.N = 0
+        self.W = 0.0
+        self.children = {}          # move -> PNode
+        self.expanded = False
+
+
+def _expand(node, state, policy):
+    """Create one child per legal move, with priors renormalised over the legal moves."""
+    n = state.SIZE
+    moves = legal_moves(state)
+    priors = [float(policy[r * n + c]) for r, c in moves]
+    total = sum(priors)
+    if total <= 0:                  # net put no mass on legal moves: fall back to uniform
+        priors, total = [1.0] * len(moves), float(len(moves))
+    for move, p in zip(moves, priors):
+        node.children[move] = PNode(p / total)
+    node.expanded = True
+
+
+def _select_child(node, c_puct):
+    sqrt_n = math.sqrt(node.N)
+    best, best_score = None, -float("inf")
+    for move, ch in node.children.items():
+        q = ch.W / ch.N if ch.N else 0.0
+        score = q + c_puct * ch.prior * sqrt_n / (1 + ch.N)
+        if score > best_score:
+            best, best_score = (move, ch), score
+    return best
+
+
+def _add_root_noise(root, alpha, eps, rng):
+    noise = rng.dirichlet([alpha] * len(root.children))
+    for ch, eta in zip(root.children.values(), noise):
+        ch.prior = (1 - eps) * ch.base_prior + eps * float(eta)
+
+
+def search(game, evaluate, sims, noise=False, root=None, c_puct=1.5,
+           dirichlet_alpha=0.3, dirichlet_eps=0.25, rng=None):
+    """Run `sims` PUCT simulations from `game` (never modified). Returns (visits, root).
+
+    visits: {(row, col): visit count} for the root's children that were visited.
+    root:   pass advance(root, move) back in next time to reuse the subtree.
+    """
+    if game.winner is not None:
+        return {}, root
+    if root is None:
+        root = PNode(1.0)
+    if not root.expanded:
+        policies, _ = evaluate([game])
+        _expand(root, game, policies[0])
+    if noise:
+        if rng is None:
+            import numpy as np
+            rng = np.random.default_rng()
+        _add_root_noise(root, dirichlet_alpha, dirichlet_eps, rng)   # fresh every call
+    else:
+        for ch in root.children.values():
+            ch.prior = ch.base_prior
+
+    for _ in range(sims):
+        state = game.clone()
+        node, path = root, [root]
+        while node.expanded and node.children:
+            move, node = _select_child(node, c_puct)
+            state.make_move(move)
+            path.append(node)
+
+        if state.winner is not None:
+            value = 1.0                 # the player who just moved has won
+        else:
+            policies, values = evaluate([state])
+            _expand(node, state, policies[0])
+            value = -float(values[0])   # net value is for the side to move; flip to the mover
+
+        for nd in reversed(path):       # nd.W is from the view of whoever moved into nd
+            nd.N += 1
+            nd.W += value
+            value = -value
+
+    visits = {move: ch.N for move, ch in root.children.items() if ch.N > 0}
+    return visits, root
+
+
+def advance(root, move):
+    """The subtree after `move`, to pass to the next search(); None if never expanded."""
+    if root is None:
+        return None
+    return root.children.get(move)
 
 
 class RandomPlayer:

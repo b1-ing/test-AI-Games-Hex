@@ -23,11 +23,7 @@ MODULES = sorted(
     "agents." + os.path.relpath(p, os.path.join(ROOT, "agents")).replace(os.sep, ".")[:-3]
     for p in py_files()
 )
-KNOWN_BROKEN = {
-    "agents.Group004.inference": "imports bare 'trainer'/'mcts' and builds a Trainer at import",
-    "agents.Group004.training.selfplay": "imports agents.GroupXYZ.game / mcts.search which do not exist",
-    "agents.Group004.training.coach": "imports Arena, MCTS, training.Trainer, training.ReplayBuffer which do not exist",
-}
+KNOWN_BROKEN = {}
 
 
 @pytest.mark.parametrize("module", [
@@ -47,7 +43,6 @@ def test_no_input_calls():
         assert not calls, p
 
 
-@pytest.mark.xfail(strict=True, reason="the only encoder is inference.encode_board(game); contract wants exactly one encode(board, player)")
 def test_exactly_one_encode():
     defs = []
     for p in py_files():
@@ -93,5 +88,7 @@ def test_policy_decodes_back_for_blue():
 
 @pytest.mark.xfail(strict=True, reason="nothing calls torch.set_num_threads; default can exceed the 8 CPUs given in marking")
 def test_agent_sets_torch_threads():
-    src = "".join(open(p, encoding="utf-8").read() for p in py_files())
+    # only code that runs at marking time; training/ (coach.py) doesn't count
+    agent_files = [p for p in py_files() if "training" not in p.split(os.sep)]
+    src = "".join(open(p, encoding="utf-8").read() for p in agent_files)
     assert "set_num_threads" in src
