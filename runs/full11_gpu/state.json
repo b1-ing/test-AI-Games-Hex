@@ -1,6 +1,6 @@
 {
-  "round": 21,
-  "positions": 514766,
+  "round": 109,
+  "positions": 1000000,
   "config": {
     "name": "full11_gpu",
     "size": 11,
