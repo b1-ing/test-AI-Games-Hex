@@ -1,0 +1,31 @@
+{
+  "round": 4,
+  "positions": 86896,
+  "config": {
+    "name": "full11",
+    "size": 11,
+    "channels": 64,
+    "blocks": 6,
+    "device": "auto",
+    "selfplay_workers": 0,
+    "games_per_round": 100,
+    "sims": 200,
+    "temp_moves": 12,
+    "c_puct": 1.5,
+    "dirichlet_alpha": 0.1,
+    "dirichlet_eps": 0.25,
+    "buffer_positions": 500000,
+    "min_buffer": 20000,
+    "train_reuse": 6,
+    "epochs": 1,
+    "batch_size": 256,
+    "lr": 0.001,
+    "weight_decay": 0.0001,
+    "rounds": 5,
+    "eval_every": 5,
+    "arena_games": 40,
+    "promote_threshold": 0.55,
+    "seed": 0,
+    "out_dir": "/mnt/iusers01/fse-ugpgt01/compsci01/x77599jl/scratch/hex/timing_c32_25458879"
+  }
+}

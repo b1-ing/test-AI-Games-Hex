@@ -1,0 +1,2 @@
+host node1286.csf3.man.alces.network cpus=32 affinity=32 out=/mnt/iusers01/fse-ugpgt01/compsci01/x77599jl/scratch/hex/timing_c32_25458879
+coach exit code: 0

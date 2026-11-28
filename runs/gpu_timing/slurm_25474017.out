@@ -1,0 +1,46 @@
+
+=== 2026-11-28 00:20:55 a) environment
+host node874.csf3.man.alces.network cpus=8 affinity=8 CUDA_VISIBLE_DEVICES=0
+Sat Nov 28 00:20:55 2026       
++-----------------------------------------------------------------------------------------+
+| NVIDIA-SMI 595.112.07             Driver Version: 595.112.07     CUDA Version: 13.2     |
++-----------------------------------------+------------------------+----------------------+
+| GPU  Name                 Persistence-M | Bus-Id          Disp.A | Volatile Uncorr. ECC |
+| Fan  Temp   Perf          Pwr:Usage/Cap |           Memory-Usage | GPU-Util  Compute M. |
+|                                         |                        |               MIG M. |
+|=========================================+========================+======================|
+|   0  NVIDIA L40S                    On  |   00000000:4A:00.0 Off |                    0 |
+| N/A   26C    P8             33W /  300W |       0MiB /  46068MiB |      0%      Default |
+|                                         |                        |                  N/A |
++-----------------------------------------+------------------------+----------------------+
+
++-----------------------------------------------------------------------------------------+
+| Processes:                                                                              |
+|  GPU   GI   CI              PID   Type   Process name                        GPU Memory |
+|        ID   ID                                                               Usage      |
+|=========================================================================================|
+|  No running processes found                                                             |
++-----------------------------------------------------------------------------------------+
+torch 2.15.0+cu132 cuda 13.2 available True NVIDIA L40S
+
+=== 2026-11-28 00:21:02 b) GPU tests
+....                                                                     [100%]
+4 passed, 24 deselected in 4.77s
+
+=== 2026-11-28 00:21:07 c) 2 rounds, fast net OFF
+
+=== 2026-11-28 00:24:22 d) 2 more rounds, fast net ON
+
+=== 2026-11-28 00:27:05 done
+2026-11-28 00:16:33,099 self-play: 8 worker processes, 1 torch thread each, nets on cuda, up to 64 open games per worker, fast net off
+2026-11-28 00:21:10,927 self-play: 8 worker processes, 1 torch thread each, nets on cuda, up to 64 open games per worker, fast net off
+2026-11-28 00:22:44,695 round 0 self-play: 128 games, 23618 positions in 94s (81.9 games/min)
+2026-11-28 00:22:45,822 epoch 1/1  policy 4.8037  value 0.3408  (1.0s, 23618 positions)
+2026-11-28 00:24:19,100 round 1 self-play: 128 games, 22546 positions in 92s (83.2 games/min)
+2026-11-28 00:24:20,066 epoch 1/1  policy 4.7308  value 0.2927  (0.8s, 46164 positions)
+2026-11-28 00:24:27,021 resumed after round 1 with 46164 positions
+2026-11-28 00:24:27,037 self-play: 8 worker processes, 1 torch thread each, nets on cuda, up to 64 open games per worker, fast net on
+2026-11-28 00:25:45,830 round 2 self-play: 128 games, 24176 positions in 79s (97.5 games/min)
+2026-11-28 00:25:47,848 epoch 1/1  policy 4.5186  value 0.2733  (1.9s, 70340 positions)
+2026-11-28 00:27:00,025 round 3 self-play: 128 games, 21458 positions in 71s (108.8 games/min)
+2026-11-28 00:27:02,197 epoch 1/1  policy 4.3093  value 0.2540  (2.0s, 91798 positions)

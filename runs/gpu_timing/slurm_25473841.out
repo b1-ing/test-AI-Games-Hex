@@ -1,0 +1,31 @@
+
+=== 2026-11-28 00:15:59 a) environment
+host node874.csf3.man.alces.network cpus=8 affinity=8 CUDA_VISIBLE_DEVICES=0
+Sat Nov 28 00:16:00 2026       
++-----------------------------------------------------------------------------------------+
+| NVIDIA-SMI 595.112.07             Driver Version: 595.112.07     CUDA Version: 13.2     |
++-----------------------------------------+------------------------+----------------------+
+| GPU  Name                 Persistence-M | Bus-Id          Disp.A | Volatile Uncorr. ECC |
+| Fan  Temp   Perf          Pwr:Usage/Cap |           Memory-Usage | GPU-Util  Compute M. |
+|                                         |                        |               MIG M. |
+|=========================================+========================+======================|
+|   0  NVIDIA L40S                    On  |   00000000:4A:00.0 Off |                    0 |
+| N/A   37C    P0             82W /  300W |       0MiB /  46068MiB |      0%      Default |
+|                                         |                        |                  N/A |
++-----------------------------------------+------------------------+----------------------+
+
++-----------------------------------------------------------------------------------------+
+| Processes:                                                                              |
+|  GPU   GI   CI              PID   Type   Process name                        GPU Memory |
+|        ID   ID                                                               Usage      |
+|=========================================================================================|
+|  No running processes found                                                             |
++-----------------------------------------------------------------------------------------+
+torch 2.15.0+cu132 cuda 13.2 available True NVIDIA L40S
+
+=== 2026-11-28 00:16:14 b) GPU tests
+....                                                                     [100%]
+4 passed, 24 deselected in 11.81s
+
+=== 2026-11-28 00:16:28 c) 2 rounds, fast net OFF
+[2026-11-28T00:16:47.114] error: *** JOB 25473841 ON node874 CANCELLED AT 2026-11-28T00:16:47 DUE to SIGNAL Terminated ***
