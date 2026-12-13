@@ -57,13 +57,6 @@ def maybe_promote(trainer, cfg, rnd):
 
 
 def main(cfg, resume=False):
-    """
-    Performs numIters iterations with numEps episodes of self-play in each
-    iteration. After every iteration, it retrains neural network with
-    examples in trainExamples (which has a maximum length of maxlenofQueue).
-    It then pits the new neural network against the old one and accepts it
-    only if it wins >= updateThreshold fraction of games.
-    """
     cfg.save()
     trainer = Trainer(n=cfg.size, channels=cfg.channels, blocks=cfg.blocks, lr=cfg.lr, weight_decay=cfg.weight_decay) #net is initialised here
     buffer = ReplayBuffer(n=cfg.size, capacity=cfg.buffer_positions)

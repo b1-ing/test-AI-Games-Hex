@@ -1,0 +1,8 @@
+Opponent,Moves,Total Runtime (s),Average CPU (%),Peak Observed RAM (MB),Average Move Time (s),Max Move Time (s)
+PathAgent,11,6.557,743.23,207.8,0.534,0.708
+NaiveAgent,11,5.702,752.72,206.14,0.51,0.903
+StrongPathAgent,16,11.41,715.65,209.03,0.472,0.542
+StrongPathAgent,16,11.549,710.55,208.66,0.486,0.603
+StrongPathAgent,14,10.976,669.77,207.3,0.496,0.658
+TacticalHexAgent,18,22.364,469.57,208.15,0.5,0.58
+TacticalHexAgent,18,21.578,470.02,208.82,0.484,0.669

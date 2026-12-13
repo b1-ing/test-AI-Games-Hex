@@ -29,7 +29,7 @@ class ResBlock(nn.Module):
 
 class HexNet(nn.Module):
     """
-    Implements the full NN architecture described in alphazero:
+    Implements the full NN architecture described in alphago zero:
     1. Game state (11 x 11 x 3 stack) passed into a 2d convolutional layer which projects it to 64 layers. So 11 x 11 x 64.
     2. Representation is then passed into a sequence of residual blocks as implemented above.
     3. Output of the chain of residual blocks is then passed into a policy head and a value head.

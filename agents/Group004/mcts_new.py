@@ -16,6 +16,12 @@ NUM_SAMPLING_MOVES = 10
 DIRICHLET_ALPHA = 0.1   # todo: tune
 EXPLORATION_FRACTION = 0.25
 NUM_SIMULATIONS = 800
+VIRTUAL_LOSS = 1
+
+def apply_virtual_loss(path, sign):
+    for node in path:
+        node.visit_count += sign * VIRTUAL_LOSS
+        node.value_sum -= sign * VIRTUAL_LOSS
 
 class Node:
     def __init__(self, prior):
@@ -93,6 +99,7 @@ def add_exploration_noise(node: Node, alpha=DIRICHLET_ALPHA, frac=EXPLORATION_FR
         child.prior = child.prior * (1 - frac) + n * frac
 
 def select_leaf(root, game):
+    #the bit of puct mcts inside the simulation loop
     node = root
     scratch_game = game.clone()
     search_path = [node]
@@ -126,3 +133,40 @@ def run_mcts(cfg, game, nnet, training=False):
             backpropagate(search_path, -value)
     temp_moves = cfg.temp_moves if training else 0
     return select_action(game, root, training, temp_moves), root
+
+
+
+def run_mcts_batched(cfg, game, nnet, batch_size=16):
+    root = Node(0)
+    evaluate(root, game, nnet)
+    done = 0
+    while done < cfg.num_simulations:
+        paths, leaves, games = [], [], []
+        seen = set()
+        for _ in range(min(batch_size, cfg.num_simulations - done)):
+            node = root
+            scratch_game = game.clone()
+            search_path = [node]
+            while node.expanded():
+                action, node = select_child(node)
+                scratch_game.make_move(action)
+                search_path.append(node)
+            done += 1
+            if scratch_game.winner is not None:
+                backpropagate(search_path, 1)
+                continue
+            if id(node) in seen:
+                done -=1
+                break
+            seen.add(id(node))
+            apply_virtual_loss(search_path, +1)
+            paths.append(search_path)
+            leaves.append(node)
+            games.append(scratch_game)
+        if not leaves: continue
+        policies, values = predict_batch(games, nnet)
+        for path, leaf, leaf_game, policy, value in zip(paths, leaves, games, policies, values):
+            apply_virtual_loss(path, -1)
+            expand(leaf, leaf_game, policy)
+            backpropagate(path, -float(value))
+    return select_action(game, root, training=False), root

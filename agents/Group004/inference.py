@@ -4,6 +4,12 @@
 import numpy as np
 import torch
 from src.Colour import Colour
+import json
+from pathlib import Path
+from functools import lru_cache
+from random import choice
+OPENING_BOOK_PATH = Path(__file__).parent / "opening_book.json"
+
 
 EMPTY, RED_ID, BLUE_ID = 0, 1, 2
 
@@ -163,7 +169,6 @@ def predict_arrays(boards, players, nnet):
     x = torch.from_numpy(xp).to(device)
     mask = torch.from_numpy(masks).to(device)
 
-    nnet.eval()
     with torch.inference_mode():
         logits, values = nnet(x)
         logits = logits.masked_fill(~mask, float("-inf"))
@@ -176,3 +181,39 @@ def predict_arrays(boards, players, nnet):
     policies[blue] = policies[blue].transpose(0, 2, 1)
 
     return policies.reshape(-1, n*n), values
+
+
+
+
+
+@lru_cache(maxsize=1)
+def load_opening_book():
+    with open(OPENING_BOOK_PATH, "r") as f:
+        book = json.load(f)
+
+    opening_moves = [
+        tuple(move) for move in book["opening_moves"]
+    ]
+
+    swap_positions = {
+        tuple(move) for move in book["swap_positions"]
+    }
+
+    return opening_moves, swap_positions
+
+
+def get_opening_move():
+    opening_moves, _ = load_opening_book()
+
+    return choice(opening_moves)
+
+
+def should_swap_opening(game):
+    _, swap_positions = load_opening_book()
+
+    for r in range(game.SIZE):
+        for c in range(game.SIZE):
+            if game.board[r][c] == Colour.RED:
+                return (r, c) in swap_positions
+
+    return False
