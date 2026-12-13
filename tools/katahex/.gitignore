@@ -1,0 +1,7 @@
+# built engine, downloaded source and network, engine logs
+bin/
+src/
+models/
+gtp_logs/
+KataGoData/
+__pycache__/

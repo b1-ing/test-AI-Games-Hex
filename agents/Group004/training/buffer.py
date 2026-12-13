@@ -37,6 +37,7 @@ class ReplayBuffer:
 
 
     def save(self, path):
+        # buffer is gitignored, thus it only stays on csf3 (my login node, if you want the buffer ask me for it)
         tmp = path + ".tmp.npz"  # savez adds .npz if missing, so name it ourselves
         np.savez_compressed(tmp, boards=self.boards, players=self.players, pis=self.pis,
                             zs=self.zs, next=self.next, size=self.size)
