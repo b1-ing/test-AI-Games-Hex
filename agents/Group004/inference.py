@@ -170,8 +170,10 @@ def predict_arrays(boards, players, nnet):
     mask = torch.from_numpy(masks).to(device)
 
     with torch.inference_mode():
-        logits, values = nnet(x)
-        logits = logits.masked_fill(~mask, float("-inf"))
+        with torch.autocast("cuda", dtype=torch.float16, enabled=(device.type == "cuda")):
+            logits, values = nnet(x)
+        logits = logits.float().masked_fill(~mask, float("-inf"))
+        values = values.float()
         policies = torch.softmax(logits, dim=1)
 
     policies = policies.cpu().numpy().reshape(-1, n, n)

@@ -14,8 +14,8 @@ class HexConfig(object):
     blocks: int = 6
 
     # MCTS
-    num_simulations: int = 200  # per move in self-play
-    c_puct: float = 1.5
+    num_simulations: int = 800  # per move in self-play
+    c_puct: float = 1.25
     dirichlet_alpha: float = 0.1  # roughly 10 / number of legal moves
     dirichlet_frac: float = 0.25  # how much noise is mixed into the root priors
     temp_moves: int = 12  # sample moves for this many plies, then play the best
@@ -46,6 +46,9 @@ class HexConfig(object):
     full_prob: float = 0.25  # fraction of moves that get a full search
     random_open_prob: float = 0.5
 
+    cpp_selfplay: bool = False  # use the C++ search in self-play (needs hexmcts built)
+    leaves_per_game: int = 1
+
     @property
     def run_dir(self) -> Path:
         return Path("runs") / self.name
@@ -67,5 +70,5 @@ CONFIGS = {
                    min_buffer=5_000),
     "11x11_main": BASE,
 
-    "11x11_exp": replace(BASE, name="11x11_exp", num_workers=4, games_per_round=256, games_in_parallel=64, lr=3e-4, blocks=10, train_steps=120, buffer_positions=150_000),
+    "11x11_exp": replace(BASE, name="11x11_exp", games_per_round=256, games_in_parallel=64, fast_sims=64, lr=3e-4, blocks=10, train_steps=120, cpp_selfplay=True, leaves_per_game=4),
 }

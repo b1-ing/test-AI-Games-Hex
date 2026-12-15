@@ -3,6 +3,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 import torch.optim as optim
+from torch.nn.utils.fusion import fuse_conv_bn_eval
 
 IN_CHANNELS = 3
 N = 11  # default board size
@@ -61,4 +62,16 @@ class HexNet(nn.Module):
         value = self.v_fc(self.v_conv(h).flatten(1)).squeeze(1)  # (B,)
         return logits, value
 
+def fold_bn(net):
+    net.eval()
 
+    def fold(parent, conv_name, bn_name):
+        setattr(parent, conv_name, fuse_conv_bn_eval(getattr(parent, conv_name), getattr(parent, bn_name)))
+        setattr(parent, bn_name, nn.Identity())
+
+    for seq in (net.stem, net.p_conv, net.v_conv):  # Sequential: 0 = conv, 1 = bn
+        fold(seq, "0", "1")
+    for block in net.body:
+        fold(block, "conv1", "bn1")
+        fold(block, "conv2", "bn2")
+    return net
