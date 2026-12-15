@@ -14,6 +14,8 @@ OUT=$REPO/runs/hex_train_exp
 cd $REPO
 mkdir -p $OUT
 source agents/Group004/training/jobs/env_gpu.sh
+bash agents/Group004/build.sh >> $OUT/train.log 2>&1 || { echo "build.sh failed" | tee -a $OUT/train.log; exit 1; }
+python -c "from agents.Group004 import hexmcts; print('hexmcts ok', hexmcts.MCTS)" | tee -a $OUT/train.log
 source agents/Group004/training/jobs/memlog.sh
 memlog $OUT/mem.log
 nvidia-smi --query-gpu=timestamp,utilization.gpu,memory.used --format=csv,noheader -l 60 >> $OUT/gpu.csv &
@@ -30,7 +32,7 @@ if [ ! -f runs/11x11_exp/state.json ]; then
     fi
 fi
 
-python -u -m agents.Group004.training.coach --config 11x11_exp --resume --rounds 3000 \
+python -u -m agents.Group004.training.coach --config 11x11_exp --resume --rounds 4000 \
     >> $OUT/train.log 2>&1
 rc=$?
 echo "$(date '+%F %T') job $SLURM_JOB_ID coach exit code: $rc" | tee -a $OUT/train.log

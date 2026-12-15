@@ -25,11 +25,12 @@ def log_csv(path, row):
 def save_round(trainer, buffer, cfg, rnd, rng):
     run_dir = cfg.run_dir
     trainer.save_checkpoint(run_dir, f"round_{rnd:04d}.pt")
-    buffer.save(str(run_dir / "buffer.npz"))
-    write_json_atomic(run_dir / "state.json", {
-        "round": rnd,  # last COMPLETED round
-        "rng": rng.bit_generator.state,  # optional: exact repeatability
-    })
+    if (rnd + 1) % 10 == 0:
+        buffer.save(str(run_dir / "buffer.npz"))
+        write_json_atomic(run_dir / "state.json", {
+            "round": rnd,  # last COMPLETED round
+            "rng": rng.bit_generator.state,  # optional: exact repeatability
+        })
 
 def write_json_atomic(path, data):
     tmp = Path(str(path) + ".tmp")
