@@ -8,10 +8,12 @@ from agents.Group004.net import HexNet
 
 
 class Trainer:
-    def __init__(self, n=11, channels=64, blocks=6, lr=1e-3, weight_decay=1e-4, device=None):
+    def __init__(self, n=11, channels=64, blocks=6, lr=1e-3, weight_decay=1e-4, device=None, head="fc"):
         self.device = device or ("cuda" if torch.cuda.is_available() else "cpu")
         self.config = dict(n=n, channels=channels, blocks=blocks) #stores and loads the nn settings when pausing/resuming training
-        self.net = HexNet(n=n, channels=channels, blocks=blocks).to(self.device)
+        if head != "fc":  # only stored when not the default, so older checkpoints' configs still match exactly
+            self.config["head"] = head
+        self.net = HexNet(**self.config).to(self.device)
         self.opt = torch.optim.AdamW(self.net.parameters(), lr=lr, weight_decay=weight_decay)
 
 

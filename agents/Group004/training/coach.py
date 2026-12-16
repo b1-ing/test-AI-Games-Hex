@@ -59,7 +59,7 @@ def maybe_promote(trainer, cfg, rnd):
 
 def main(cfg, resume=False):
     cfg.save()
-    trainer = Trainer(n=cfg.size, channels=cfg.channels, blocks=cfg.blocks, lr=cfg.lr, weight_decay=cfg.weight_decay) #net is initialised here
+    trainer = Trainer(n=cfg.size, channels=cfg.channels, blocks=cfg.blocks, lr=cfg.lr, weight_decay=cfg.weight_decay, head=cfg.head) #net is initialised here
     buffer = ReplayBuffer(n=cfg.size, capacity=cfg.buffer_positions)
     rng = np.random.default_rng(cfg.seed)
     start = restore(trainer, buffer, cfg, rng) if resume else 0

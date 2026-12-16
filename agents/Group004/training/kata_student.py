@@ -39,6 +39,7 @@ p.add_argument("--init", default=None, help="fine-tune this checkpoint instead o
 p.add_argument("--dst", required=True)
 p.add_argument("--blocks", type=int, default=12)
 p.add_argument("--channels", type=int, default=96)
+p.add_argument("--head", default="fc", choices=["fc", "conv"], help="network heads (see net.py)")
 p.add_argument("--round", type=int, default=0, help="round number to save as (coach resumes at round+1)")
 p.add_argument("--steps", type=int, default=60000)
 p.add_argument("--batch", type=int, default=512)
@@ -107,6 +108,8 @@ print(f"labels: {len(lab['boards'])} rows from {len(lab_files)} file(s): {len(tr
       flush=True)
 
 cfg = dict(n=N, channels=a.channels, blocks=a.blocks)
+if a.head != "fc":
+    cfg["head"] = a.head
 init = None
 if a.init:
     init = torch.load(a.init, map_location="cpu", weights_only=False)

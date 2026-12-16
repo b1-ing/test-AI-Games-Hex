@@ -12,6 +12,7 @@ class HexConfig(object):
     size: int = 11
     channels: int = 64
     blocks: int = 6
+    head: str = "fc"  # "fc" (original heads) or "conv" (convolutional policy head, pooled value head)
 
     # MCTS
     num_simulations: int = 800  # per move in self-play
@@ -71,4 +72,8 @@ CONFIGS = {
     "11x11_main": BASE,
 
     "11x11_exp": replace(BASE, name="11x11_exp", games_per_round=256, games_in_parallel=64, fast_sims=64, lr=3e-4, blocks=10, train_steps=120, cpp_selfplay=True, leaves_per_game=4),
+    # 8 blocks x 96 channels with the "conv" heads; first trained on KataHex labels by kata_student.py --head conv
+    "8x96c": replace(BASE, name="8x96c", channels=96, blocks=8, head="conv", games_per_round=640, games_in_parallel=128,
+                     num_workers=5, full_sims=600, fast_sims=150, lr=3e-5, train_steps=600, random_open_prob=0.1,
+                     temp_moves=8, cpp_selfplay=True, leaves_per_game=4),
 }
