@@ -27,10 +27,15 @@ from agents.Group004.inference import encode
 from agents.Group004.net import HexNet
 
 p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-p.add_argument("--labels", nargs="+", required=True, help="kata_label.py outputs (globs ok)")
+p.add_argument("--labels", nargs="+", required=True, help="kata_label.py outputs (globs ok), e.g. one per shard")
 p.add_argument("--extra", nargs="*", default=[], help="KataHex self-play .npz files (globs ok)")
 p.add_argument("--extra-frac", type=float, default=0.25)
 p.add_argument("--buffer", default="runs/11x11_exp/buffer.npz", help="copied to runs/<dst>/ for coach --resume")
+p.add_argument("--buffer-frac", type=float, default=0.0,
+               help="share of each batch from --buffer with its own self-play targets (pi, z): keeps what self-play "
+                    "taught a fine-tuned net, e.g. 0.3 with --init")
+p.add_argument("--init", default=None, help="fine-tune this checkpoint instead of training from scratch "
+               "(its size overrides --blocks/--channels); use a lower --lr, e.g. 3e-4")
 p.add_argument("--dst", required=True)
 p.add_argument("--blocks", type=int, default=12)
 p.add_argument("--channels", type=int, default=96)
@@ -80,6 +85,13 @@ if lab is None:
 ext, ext_files = load(a.extra)
 if ext is None:
     a.extra_frac = 0.0
+buf = None
+if a.buffer_frac > 0:
+    with np.load(a.buffer) as d:
+        size = int(d["size"]) if "size" in d else len(d["boards"])
+        buf = {"boards": d["boards"][:size], "players": d["players"][:size], "pis": d["pis"][:size].astype(np.float16),
+               "zs": d["zs"][:size].astype(np.float32)}
+    buf["vs"] = buf["zs"]                                # self-play value target is the game result
 
 # hold out whole rotation pairs (rows 2i, 2i+1) so the held-out set is truly unseen
 pairs = rng.permutation(len(lab["boards"]) // 2)
@@ -95,7 +107,14 @@ print(f"labels: {len(lab['boards'])} rows from {len(lab_files)} file(s): {len(tr
       flush=True)
 
 cfg = dict(n=N, channels=a.channels, blocks=a.blocks)
+init = None
+if a.init:
+    init = torch.load(a.init, map_location="cpu", weights_only=False)
+    cfg = dict(init["config"])
 net = HexNet(**cfg).to(dev)
+if init is not None:
+    net.load_state_dict(init["net"])
+    print(f"fine-tuning {a.init}", flush=True)
 print(f"student {cfg} ({sum(t.numel() for t in net.parameters()) / 1e6:.2f}M params) on {dev}"
       f"{', bf16' if amp['enabled'] else ''}", flush=True)
 
@@ -126,6 +145,9 @@ def evaluate(model):
     return agree / m, kl / m, vz / m
 
 
+ag0 = evaluate(net) if init is not None else None
+if ag0:
+    print(f"start: top-1 agree with KataHex {ag0[0]:.1%}, KL {ag0[1]:.3f}, value MSE vs results {ag0[2]:.4f}", flush=True)
 if a.ref:
     ck = torch.load(a.ref, map_location="cpu", weights_only=False)
     ref = HexNet(**ck["config"]); ref.load_state_dict(ck["net"]); ref.to(dev)
@@ -138,10 +160,14 @@ warm = min(1000, a.steps // 10)
 sched = torch.optim.lr_scheduler.LambdaLR(opt, lambda s: (s + 1) / warm if s < warm else
                                           0.01 + 0.99 * 0.5 * (1 + math.cos(math.pi * (s - warm) / max(1, a.steps - warm))))
 n_ext = int(round(a.batch * a.extra_frac))
+n_buf = int(round(a.batch * a.buffer_frac)) if buf is not None else 0
 net.train()
 t0 = time.perf_counter()
 for step in range(1, a.steps + 1):
-    x, legal, pi, v_t, _ = batch(lab, train[rng.choice(len(train), a.batch - n_ext, p=w)])
+    x, legal, pi, v_t, _ = batch(lab, train[rng.choice(len(train), a.batch - n_ext - n_buf, p=w)])
+    if n_buf:
+        xb, lb, pb, _, zb = batch(buf, rng.integers(0, len(buf["boards"]), n_buf))
+        x, pi, v_t = torch.cat([x, xb]), torch.cat([pi, pb]), torch.cat([v_t, zb])
     if n_ext:
         xe, le, pe, ve, _ = batch(ext, rng.integers(0, len(ext["boards"]), n_ext))
         x, pi, v_t = torch.cat([x, xe]), torch.cat([pi, pe]), torch.cat([v_t, ve])

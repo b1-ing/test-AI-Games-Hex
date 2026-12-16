@@ -1,4 +1,4 @@
-"""Label OUR self-play positions with KataHex's raw network: teacher data for distillation.
+"""Label OUR self-play positions with KataHex (raw network, or a short search with --visits): teacher data.
 
 Reads replay buffers written by agents/Group004/training/buffer.py (runs/11x11_exp/buffer.npz, or the copies in
 runs/label_pool/), keeps each distinct position once (a position and its 180-degree rotation count as one), sets it up
@@ -105,28 +105,71 @@ def raw_eval(k, board, mover):
     return (pol / s).astype(np.float32), float(v)
 
 
+def search_eval(k, board, mover):
+    """KataHex search on the position raw_eval just set up -> (visit distribution 11x11 real frame, value for the
+    mover). Visits come from kata-set-param maxVisits. The searched move is undone afterwards."""
+    k.send(f"kata-genmove_analyze {'b' if mover == RED else 'w'} 100000")
+    info = ""
+    while True:
+        line = k.readline()
+        if line.startswith("info "):
+            info = line
+        elif line.startswith("play "):
+            break
+        elif line.startswith("?"):
+            raise RuntimeError(line)
+    k.readline()                                   # blank line ending the response
+    k.cmd("undo", check=False)
+    pol = np.zeros((N, N), np.float64); wsum = vsum = 0.0
+    for seg in info.split("info ")[1:]:
+        t = seg.split()
+        mv, n = t[1], int(t[3])
+        wr = float(t[t.index("winrate") + 1])      # for the side to move
+        wsum += n; vsum += n * wr
+        if mv.lower() != "pass":
+            r, c = from_vertex(mv)
+            if board[r, c] == 0:
+                pol[r, c] += n
+    if pol.sum() <= 0 or wsum <= 0:
+        return None
+    return (pol / pol.sum()).astype(np.float32), float(2 * vsum / wsum - 1)
+
+
 # ---------------------------------------------------------------- labelling
 def worker(args):
-    wid, boards, players = args
+    wid, boards, players, visits, search_below, search_frac, seed = args
+    rng = np.random.default_rng(seed)
     k = Kata(); k.cmd(f"boardsize {N}")
-    pis, vs, ok = [], [], []
+    if visits:
+        k.cmd(f"kata-set-param maxVisits {visits}")
+    pis, vs, ok, searched = [], [], [], []
     t0 = time.perf_counter()
     try:
         for j, (b, p) in enumerate(zip(boards, players)):
             r = raw_eval(k, b, int(p))
             if r is None:
-                ok.append(False); pis.append(np.zeros((N, N), np.float32)); vs.append(0.0); continue
+                ok.append(False); searched.append(False); pis.append(np.zeros((N, N), np.float32)); vs.append(0.0)
+                continue
             pol, v = r
-            pis.append(pol.T if p == BLUE else pol); vs.append(v); ok.append(True)
+            did = False
+            # search the undecided positions (where the game is still being won or lost), plus a share of the rest
+            if visits and (abs(v) < search_below or rng.random() < search_frac):
+                s = search_eval(k, b, int(p))
+                if s is not None:
+                    pol, v = s; did = True
+            pis.append(pol.T if p == BLUE else pol); vs.append(v); ok.append(True); searched.append(did)
             if wid == 0 and (j + 1) % 2000 == 0:
                 el = time.perf_counter() - t0
-                print(f"  worker 0: {j + 1}/{len(boards)} positions, {(j + 1) / el:.0f}/s per process", flush=True)
+                print(f"  worker 0: {j + 1}/{len(boards)} positions ({sum(searched)} searched), "
+                      f"{(j + 1) / el:.0f}/s per process", flush=True)
     finally:
         k.close()
-    return wid, np.array(pis, np.float32).reshape(-1, N * N), np.array(vs, np.float32), np.array(ok, bool)
+    return (wid, np.array(pis, np.float32).reshape(-1, N * N), np.array(vs, np.float32), np.array(ok, bool),
+            np.array(searched, bool))
 
 
-def label(out, paths, procs, limit, seed, early_stones=0, late_frac=1.0):
+def label(out, paths, procs, limit, seed, early_stones=0, late_frac=1.0, visits=0, search_below=0.9,
+          search_frac=0.0, shard=None):
     t0 = time.perf_counter()
     B, P, Z = load_positions(paths)
     if early_stones and late_frac < 1.0:
@@ -139,25 +182,34 @@ def label(out, paths, procs, limit, seed, early_stones=0, late_frac=1.0):
     if limit:
         idx = np.random.default_rng(seed).permutation(len(B))[:limit]
         B, P, Z = B[idx], P[idx], Z[idx]
+    if shard:                                      # (i, n): this job labels every n-th position starting at i
+        i, n = shard
+        B, P, Z = B[i::n], P[i::n], Z[i::n]
+        print(f"shard {i}/{n}", flush=True)
+    mode = (f"search {visits} visits where raw |v| < {search_below}" + (f" (+{search_frac:.0%} of the rest)" if
+            search_frac else "") + ", raw net elsewhere") if visits else "raw net only"
     print(f"{len(B)} distinct positions from {len(paths)} buffer file(s) ({time.perf_counter() - t0:.0f}s); "
-          f"labelling with {procs} KataHex processes", flush=True)
+          f"labelling with {procs} KataHex processes, {mode}", flush=True)
     chunks = np.array_split(np.arange(len(B)), procs)
     t1 = time.perf_counter()
     with get_context("spawn").Pool(procs) as pool:
-        parts = sorted(pool.imap_unordered(worker, [(i, B[c], P[c]) for i, c in enumerate(chunks)]))
+        parts = sorted(pool.imap_unordered(worker, [(i, B[c], P[c], visits, search_below, search_frac, seed * 1000 + i)
+                                                    for i, c in enumerate(chunks)]), key=lambda q: q[0])
     PI = np.concatenate([p[1] for p in parts]); V = np.concatenate([p[2] for p in parts])
-    OK = np.concatenate([p[3] for p in parts])
+    OK = np.concatenate([p[3] for p in parts]); SR = np.concatenate([p[4] for p in parts])
     dt = time.perf_counter() - t1
-    B, P, Z, PI, V = B[OK], P[OK], Z[OK], PI[OK], V[OK]
+    B, P, Z, PI, V, SR = B[OK], P[OK], Z[OK], PI[OK], V[OK], SR[OK]
+    if visits:
+        print(f"searched {SR.sum()} of {len(SR)} positions ({SR.mean():.0%})")
     boards = np.empty((2 * len(B), N, N), np.int8); boards[0::2], boards[1::2] = B, B[:, ::-1, ::-1]
     pis = np.empty((2 * len(B), N * N), np.float32)
     pis[0::2], pis[1::2] = PI, PI.reshape(-1, N, N)[:, ::-1, ::-1].reshape(-1, N * N)
     np.savez_compressed(out, boards=boards, players=np.repeat(P, 2), pis=pis.astype(np.float16),
-                        vs=np.repeat(V, 2), zs=np.repeat(Z, 2))
+                        vs=np.repeat(V, 2), zs=np.repeat(Z, 2), searched=np.repeat(SR, 2))
     ent = float(np.mean(-(PI * np.log(np.clip(PI, 1e-12, 1))).sum(1)))
     print(f"labelled {len(B)} positions ({(~OK).sum()} skipped) in {dt / 60:.1f} min = {len(B) / dt:.0f} positions/s "
           f"({len(B) / dt * 3600 / 1e6:.2f}M/h)")
-    print(f"KataHex raw value: mean |v| {np.abs(V).mean():.2f}, share |v|>0.9 {np.mean(np.abs(V) > 0.9):.0%}, "
+    print(f"KataHex value: mean |v| {np.abs(V).mean():.2f}, share |v|>0.9 {np.mean(np.abs(V) > 0.9):.0%}, "
           f"sign agrees with our game result {np.mean(np.sign(V) == Z):.0%}; policy entropy {ent:.2f}, "
           f"top-move prob {PI.max(1).mean():.2f}")
     print(f"saved {out} ({len(boards)} rows incl. rotations)")
@@ -221,7 +273,15 @@ if __name__ == "__main__":
     ap.add_argument("--early-stones", type=int, default=0, help="with --late-frac: keep every position with at most "
                     "this many stones (e.g. 20)")
     ap.add_argument("--late-frac", type=float, default=1.0, help="share of later positions to keep (e.g. 0.35)")
+    ap.add_argument("--visits", type=int, default=0, help="search positions with this many visits (0 = raw net only)")
+    ap.add_argument("--search-below", type=float, default=0.9,
+                    help="with --visits: search positions whose raw |value| is below this (undecided)")
+    ap.add_argument("--search-frac", type=float, default=0.0,
+                    help="with --visits: also search this share of the other (decided) positions")
+    ap.add_argument("--shard", default=None, help="i/n: label only every n-th position starting at i (job arrays)")
     a = ap.parse_args()
     if a.check:
         sys.exit(0 if check(a.files, a.limit or 60, a.seed) else 1)
-    label(a.files[0], a.files[1:], a.procs, a.limit, a.seed, a.early_stones, a.late_frac)
+    shard = tuple(int(x) for x in a.shard.split("/")) if a.shard else None
+    label(a.files[0], a.files[1:], a.procs, a.limit, a.seed, a.early_stones, a.late_frac, a.visits,
+          a.search_below, a.search_frac, shard)
