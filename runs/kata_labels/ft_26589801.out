@@ -1,0 +1,17 @@
+2026-12-17 13:08:22 job 26589801 on node885.csf3.man.alces.network: fine-tune /mnt/iusers01/fse-ugpgt01/compsci01/x77599jl/COMP34111-AI-Games-Hex/runs/8x96c/round_0000.pt on 2 label file(s)
+labels: 3356024 rows from 2 file(s): 3336024 train / 20000 held out; 70% early (x2.0); extra: 0 rows from 0 file(s) at 0%
+fine-tuning /mnt/iusers01/fse-ugpgt01/compsci01/x77599jl/COMP34111-AI-Games-Hex/runs/8x96c/round_0000.pt
+student {'n': 11, 'channels': 96, 'blocks': 8, 'head': 'conv'} (1.36M params) on cuda, bf16
+start: top-1 agree with KataHex 73.3%, KL 0.132, value MSE vs results 0.0760
+step   2000  train p 3.264 v 0.0527 | held-out: top-1 agree 73.9%, KL 0.131, value MSE vs results 0.0758 | lr 3.0e-04, 59s
+step   4000  train p 3.284 v 0.0310 | held-out: top-1 agree 74.1%, KL 0.130, value MSE vs results 0.0752 | lr 2.8e-04, 113s
+step   6000  train p 3.211 v 0.0317 | held-out: top-1 agree 73.9%, KL 0.129, value MSE vs results 0.0768 | lr 2.5e-04, 168s
+step   8000  train p 3.226 v 0.0273 | held-out: top-1 agree 74.2%, KL 0.127, value MSE vs results 0.0754 | lr 2.1e-04, 223s
+step  10000  train p 3.235 v 0.0466 | held-out: top-1 agree 74.1%, KL 0.127, value MSE vs results 0.0761 | lr 1.6e-04, 277s
+step  12000  train p 3.209 v 0.0211 | held-out: top-1 agree 74.3%, KL 0.126, value MSE vs results 0.0751 | lr 1.2e-04, 333s
+step  14000  train p 3.286 v 0.0182 | held-out: top-1 agree 74.6%, KL 0.126, value MSE vs results 0.0746 | lr 7.0e-05, 388s
+step  16000  train p 3.258 v 0.0340 | held-out: top-1 agree 74.6%, KL 0.125, value MSE vs results 0.0749 | lr 3.4e-05, 443s
+step  18000  train p 3.235 v 0.0220 | held-out: top-1 agree 74.5%, KL 0.125, value MSE vs results 0.0750 | lr 1.1e-05, 498s
+step  20000  train p 3.227 v 0.0438 | held-out: top-1 agree 74.6%, KL 0.125, value MSE vs results 0.0751 | lr 3.0e-06, 553s
+saved runs/8x96c_r0ft/round_0000.pt (+ buffer.npz, state.json): arena it, then coach --config 8x96c_r0ft --resume continues at round 1
+2026-12-17 13:19:51 done
